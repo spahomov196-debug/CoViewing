@@ -35,12 +35,19 @@ export function apiUrl(path: string): string {
   return `${apiBase()}${suffix}`;
 }
 
-/** Полный адрес WebSocket: явный VITE_WS_URL или тот же хост, что и страница. */
-export function wsUrl(location: Pick<Location, 'protocol' | 'host'>): string {
+/**
+ * Полный адрес WebSocket конкретной комнаты: VITE_WS_URL или тот же хост, что и страница.
+ * ?room=<id> обязателен для Cloudflare Worker: по нему Worker выбирает Durable Object комнаты.
+ * Node-сервер тот же query игнорирует (один хаб на все комнаты).
+ */
+export function wsUrl(location: Pick<Location, 'protocol' | 'host'>, roomId?: string): string {
   const explicit = env('VITE_WS_URL').trim();
-  if (explicit) return explicit;
   const scheme = location.protocol === 'https:' ? 'wss:' : 'ws:';
-  return `${scheme}//${location.host}/ws`;
+  const base = explicit || `${scheme}//${location.host}/ws`;
+  if (!roomId) return base;
+  const url = new URL(base);
+  url.searchParams.set('room', roomId);
+  return url.toString();
 }
 
 /** Путь внутри приложения без базового префикса, например '/room/abc' или '/'. */

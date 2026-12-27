@@ -1,0 +1,20 @@
+name = "coviewing"
+main = "index.ts"
+compatibility_date = "2026-11-01"
+account_id = "3d3e929be07ac1badb51f946e8a3bac3"
+workers_dev = true
+
+[vars]
+# Origin фронтенда на GitHub Pages: CORS для /api и фильтр Origin для WebSocket.
+ALLOWED_ORIGINS = "https://spahomov196-debug.github.io"
+HOST_GRACE_MS = "120000"
+EMPTY_GRACE_MS = "60000"
+MAX_PARTICIPANTS = "16"
+
+[[durable_objects.bindings]]
+name = "ROOMS"
+class_name = "RoomDO"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["RoomDO"]

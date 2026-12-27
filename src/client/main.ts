@@ -134,7 +134,7 @@ function renderRoom(target: HTMLElement, roomId: string): void {
     nickname,
     participantId: session.participantId(roomId),
     hostToken: session.hostToken(roomId),
-    createSocket: (handlers) => new RoomSocket(wsUrl(window.location), handlers),
+    createSocket: (handlers) => new RoomSocket(wsUrl(window.location, roomId), handlers),
     createAdapter: () => new RutubeAdapter(),
     onChange: (state: RoomViewState) => {
       view.render(state, diagnosticsText);

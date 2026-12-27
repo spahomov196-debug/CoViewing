@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { WebSocket } from 'ws';
 import { createApp } from '../src/server/app';
+import { wsUrl } from '../src/client/config';
 
 const STATIC_FIXTURE = fileURLToPath(new URL('./fixtures/static', import.meta.url));
 const PAGES_ORIGIN = 'https://user.github.io';
@@ -87,6 +88,13 @@ function wsOutcome(port: number, origin: string): Promise<string> {
     ws.once('error', () => resolve('error'));
   });
 }
+
+test('wsUrl: ?room=<id> добавляется к явному VITE_WS_URL или к своему origin', () => {
+  // Без import.meta.env (node-тесты) VITE_WS_URL пуст → same-origin схема по протоколу страницы.
+  assert.equal(wsUrl({ protocol: 'https:', host: 'spahomov196-debug.github.io' }, 'AbCdEf123456'), 'wss://spahomov196-debug.github.io/ws?room=AbCdEf123456');
+  assert.equal(wsUrl({ protocol: 'http:', host: 'localhost:5173' }, 'AbCdEf123456'), 'ws://localhost:5173/ws?room=AbCdEf123456');
+  assert.equal(wsUrl({ protocol: 'https:', host: 'x' }), 'wss://x/ws');
+});
 
 test('WS Origin: при заданном списке чужой сайт отклоняется, Pages-origin и same-origin проходят', async () => {
   await withApp({ staticDir: STATIC_FIXTURE, corsOrigins: [PAGES_ORIGIN] }, async (port) => {
