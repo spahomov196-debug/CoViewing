@@ -118,6 +118,34 @@ test('applyRemote(pause): гость останавливается на поз�
   assert.ok(Math.abs((t.player.time ?? 0) - 43) < 1e-6, 'на паузе время не движется');
 });
 
+test('tick: комната на паузе, а плеер гостя сам заиграл после рекламы — возврат на паузу в целевую точку', async () => {
+  const t = setup();
+  // Комната на паузе в точке 43, плеер гостя уже применён и стоит там же.
+  await t.engine.applyRemote(t.state(43, false));
+  assert.equal(t.player.paused, true);
+  // Имитация: собственный рекламный блок Rutube закончился, плеер сам запустил контент с 0
+  // и успел уйти на 4 секунды — так было в живом E2E (цель 0:23, плеер гостя 0:27).
+  t.player.stalled = true;
+  t.player.paused = false;
+  t.player.calls = [];
+  t.advance(6000); // cooldown на seek после applyRemote истёк
+  t.player.pin(47);
+  t.engine.tick();
+  // Команда pause → seek асинхронная (выполняется через fire), даём ей завершиться.
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.deepEqual(t.player.calls, ['pause', 'seek:43']);
+  assert.equal(t.player.paused, true);
+  assert.equal(t.player.time, 43);
+
+  // Повторный tick в пределах resumeCooldown не дёргает плеер.
+  t.player.paused = false;
+  t.player.pin(43.5);
+  t.player.calls = [];
+  t.advance(500);
+  t.engine.tick();
+  assert.deepEqual(t.player.calls, [], 'повторный возврат к паузе не чаще resumeCooldown');
+});
+
 test('applyRemote(seek при playing): перемотка и сохранение воспроизведения', async () => {
   const t = setup();
   await t.engine.applyRemote(t.state(40, true));

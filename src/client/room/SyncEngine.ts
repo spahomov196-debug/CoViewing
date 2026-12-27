@@ -165,12 +165,28 @@ export class SyncEngine {
   /** Один шаг коррекции дрейфа. Публичный, чтобы тесты и тик использовали одну логику. */
   tick(now: number = this.nowMs()): void {
     const state = this.state;
-    if (!state || !state.playing) return;
+    if (!state) return;
     if (this.applyingCount > 0 || this.isEchoing()) return;
     if (this.player.isBlocked?.() === true) return;
 
     const local = this.player.getTime();
     if (local === null) return;
+
+    if (!state.playing) {
+      // Комната на паузе, а плеер гостя играет (например, после его собственного рекламного блока
+      // Rutube сам продолжил воспроизведение с другой точки). Возвращаем плеер на паузу в целевую точку.
+      if (this.player.isPaused() === false && now - this.lastResumeAt >= this.resumeCooldownMs) {
+        this.lastResumeAt = now;
+        this.beginEcho();
+        const target = effectivePosition(state, this.clock.now());
+        this.fire(async () => {
+          await this.player.pause();
+          const after = this.player.getTime();
+          if (after === null || Math.abs(target - after) > this.pauseEpsilonSec) await this.player.seek(target);
+        });
+      }
+      return;
+    }
 
     if (this.player.isPaused() === true) {
       // Комната играет, а плеер стоит: автозапуск не сработал, буфер или плеер сам встал на паузу.
