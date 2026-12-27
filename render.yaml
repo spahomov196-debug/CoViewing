@@ -1,0 +1,23 @@
+# Render Blueprint: Node-бэкенд CoViewing (WebSocket-сервер комнат).
+# Фронтенд можно держать на GitHub Pages; тогда в ALLOWED_ORIGINS укажите его origin.
+services:
+  - type: web
+    name: coviewing-server
+    runtime: node
+    plan: free
+    region: frankfurt
+    buildCommand: npm ci --include=dev && npm run build
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_VERSION
+        value: 22.12.0
+      - key: HOST
+        value: 0.0.0.0
+      # Через запятую: origin'ы фронтенда на другом домене, например https://user.github.io
+      - key: ALLOWED_ORIGINS
+        sync: false
+      - key: HOST_GRACE_MS
+        value: 120000
+      - key: EMPTY_GRACE_MS
+        value: 60000

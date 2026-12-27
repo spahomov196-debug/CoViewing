@@ -1,0 +1,30 @@
+{
+  "name": "coviewing",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Совместный просмотр Rutube-видео: комнаты по ссылке, синхронизация через WebSocket",
+  "scripts": {
+    "dev": "tsx scripts/dev.ts",
+    "dev:server": "tsx watch src/server/index.ts",
+    "dev:client": "vite",
+    "build": "vite build",
+    "start": "tsx src/server/index.ts",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "node --import tsx --test --test-force-exit --test-concurrency=1 tests/playback.test.ts tests/rutube.test.ts tests/rooms.test.ts tests/syncEngine.test.ts tests/rutubeAdapter.test.ts tests/hostAdapter.test.ts tests/roomController.test.ts tests/ws.integration.test.ts tests/deploy.test.ts"
+  },
+  "engines": {
+    "node": ">=20.19"
+  },
+  "dependencies": {
+    "ws": "^8.23.4"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@types/ws": "^8.18.2",
+    "playwright-core": "^1.66.1",
+    "tsx": "^4.23.16",
+    "typescript": "^5.9.3",
+    "vite": "^8.4.6"
+  }
+}
