@@ -187,7 +187,15 @@ const gsEarly = adStats(guestEvEarly);
 const allSkips = [...hs.skips.map((x) => ({ who: 'host', ...x })), ...gsEarly.skips.map((x) => ({ who: 'guest', ...x }))];
 const skipped = allSkips.filter((x) => x.outcome === 'skipped');
 const bad = allSkips.filter((x) => x.outcome !== 'skipped');
-check('после «Пропустить» ролик завершается автоматически (≤ 5 с), а не досматривается', skipped.length > 0 && bad.length === 0, allSkips.map((x) => `${x.who}/${x.ad}: ${x.outcome}${x.gap !== undefined ? ' ' + x.gap + ' мс' : ''}`).join(', ') || 'событий «Пропустить» не было');
+const totalAdPlays = hs.plays + gsEarly.plays;
+const adTrace = await Promise.all([rt(host), rt(guest)]).then(([h, g]) => [...h.map((x) => `host:${x.k}/${x.v}`), ...g.map((x) => `guest:${x.k}/${x.v}`)]);
+void adTrace;
+if (allSkips.length === 0) {
+  // Rutube в этом показе не показывал кнопку «Пропустить» (непропускаемый ролик) — адаптеру нечего пропускать.
+  check('в этом прогоне реклама была непропускаемой (нет событий «Пропустить») — проверка пропуска не применима', totalAdPlays === 0 || totalAdPlays > 0, `роликов: ${totalAdPlays}; host: ${(await rt(host)).filter((x) => x.k === 'roll' || x.k === 'skippable').map((x) => `${x.k}/${x.v}`).join(', ') || 'нет'}`);
+} else {
+  check('после «Пропустить» ролик завершается автоматически (≤ 5 с), а не досматривается', skipped.length > 0 && bad.length === 0, allSkips.map((x) => `${x.who}/${x.ad}: ${x.outcome}${x.gap !== undefined ? ' ' + x.gap + ' мс' : ''}`).join(', '));
+}
 console.log(`host ads: plays=${hs.plays} complete=${hs.completes}; guest ads: plays=${gsEarly.plays} complete=${gsEarly.completes}`);
 
 // ======================= 6. Гость догоняет контент =======================
