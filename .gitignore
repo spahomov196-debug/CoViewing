@@ -3,3 +3,5 @@ dist/
 artifacts/
 .pi/
 *.log
+worker/.wrangler/
+
