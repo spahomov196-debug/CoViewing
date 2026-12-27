@@ -14,6 +14,7 @@ export type RutubeEvent =
   | { kind: 'time'; time: number }
   | { kind: 'duration'; duration: number }
   | { kind: 'ad'; state: 'play' | 'complete' }
+  | { kind: 'ad-skippable' }
   | { kind: 'ad-error' }
   | { kind: 'ended' }
   | { kind: 'error'; message: string }
@@ -67,6 +68,9 @@ export function classifyRutubeMessage(input: unknown): RutubeEvent {
       if (data.state === 'complete') return { kind: 'ad', state: 'complete' };
       return { kind: 'ignore' };
     }
+    // Недокументированное событие Rutube: приходит, когда в рекламном ролике появилась кнопка «Пропустить».
+    case 'player:adSkippableStateChange':
+      return { kind: 'ad-skippable' };
     case 'player:adError':
       return { kind: 'ad-error' };
     case 'player:playComplete':
@@ -82,7 +86,9 @@ export function classifyRutubeMessage(input: unknown): RutubeEvent {
 export type RutubeCommand =
   | { type: 'player:play'; data: Record<string, never> }
   | { type: 'player:pause'; data: Record<string, never> }
-  | { type: 'player:setCurrentTime'; data: { time: number } };
+  | { type: 'player:setCurrentTime'; data: { time: number } }
+  // Недокументированная команда пропуска рекламного ролика; плеер принимает её только после adSkippableStateChange.
+  | { type: 'player:skipAd'; data: Record<string, never> };
 
 export function encodeRutubeCommand(type: RutubeCommand['type'], data: RutubeCommand['data']): string {
   return JSON.stringify({ type, data });

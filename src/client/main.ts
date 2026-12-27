@@ -117,6 +117,11 @@ function renderRoom(target: HTMLElement, roomId: string): void {
     onInviteLink: () => inviteLink,
     onSetSource: (url) => controller.setSource(url),
     onSync: () => controller.syncNow(),
+    onAdSkipChange: (enabled) => {
+      // Локальная настройка устройства: переживает перезагрузку страницы, в комнату не отправляется.
+      session.setAdSkipEnabled(enabled);
+      controller.setAdSkipEnabled(enabled);
+    },
   });
 
   const onDiagnostics = (snapshot: SyncSnapshot): void => {
@@ -134,6 +139,7 @@ function renderRoom(target: HTMLElement, roomId: string): void {
     nickname,
     participantId: session.participantId(roomId),
     hostToken: session.hostToken(roomId),
+    adSkipEnabled: session.adSkipEnabled(),
     createSocket: (handlers) => new RoomSocket(wsUrl(window.location, roomId), handlers),
     createAdapter: () => new RutubeAdapter(),
     onChange: (state: RoomViewState) => {

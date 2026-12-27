@@ -22,6 +22,8 @@ export interface PlayerAdapter {
   getDuration(): number | null;
   /** Необязательно: плеер временно не может принимать seek/play (например, идёт реклама). */
   isBlocked?(): boolean;
+  /** Необязательно: локальный пропуск рекламы — только на этом устройстве, без влияния на комнату. */
+  setAdSkipEnabled?(enabled: boolean): void;
   on(event: PlayerEvent, handler: PlayerEventHandler): () => void;
   destroy(): void;
 }

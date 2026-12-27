@@ -26,6 +26,10 @@ export function browserEnvironment(): RutubeEnvironment {
 }
 
 const SEEK_JUMP_THRESHOLD_SEC = 1.5;
+/** Сколько ждать rollState complete после skipAd, прежде чем повторить команду. */
+const SKIP_RETRY_MS = 1200;
+/** Максимум попыток пропуска на один ролик: если Rutube игнорирует команду, просто досматриваем рекламу. */
+const MAX_SKIP_ATTEMPTS = 3;
 const ALL_EVENTS: PlayerEvent[] = ['ready', 'play', 'pause', 'seek', 'ended', 'duration', 'ad-start', 'ad-end', 'error'];
 
 /**
@@ -39,6 +43,13 @@ export class RutubeAdapter implements PlayerAdapter {
   readonly kind = 'rutube';
   private readonly env: RutubeEnvironment;
   private readonly readyTimeoutMs: number;
+  /** Локальная настройка устройства: пропускать рекламные ролики, когда плеер разрешит пропуск. */
+  private adSkipEnabled: boolean;
+  /** Плеер сообщил, что у текущего ролика появилась кнопка «Пропустить» (player:adSkippableStateChange). */
+  private adSkippable = false;
+  private skipAttempts = 0;
+  private skipRetry: ReturnType<typeof setTimeout> | null = null;
+  private readonly skipRetryMs: number;
   private iframe: HTMLIFrameElement | null = null;
   private removeWindowListener: (() => void) | null = null;
   private readonly listeners = new Map<PlayerEvent, Set<PlayerEventHandler>>();
@@ -59,9 +70,14 @@ export class RutubeAdapter implements PlayerAdapter {
   private resolveReady: (() => void) | null = null;
   private rejectReady: ((error: Error) => void) | null = null;
 
-  constructor(env: RutubeEnvironment = browserEnvironment(), options: { readyTimeoutMs?: number } = {}) {
+  constructor(
+    env: RutubeEnvironment = browserEnvironment(),
+    options: { readyTimeoutMs?: number; adSkipEnabled?: boolean; skipRetryMs?: number } = {},
+  ) {
     this.env = env;
     this.readyTimeoutMs = options.readyTimeoutMs ?? 30_000;
+    this.adSkipEnabled = options.adSkipEnabled === true;
+    this.skipRetryMs = options.skipRetryMs ?? SKIP_RETRY_MS;
     for (const event of ALL_EVENTS) this.listeners.set(event, new Set());
   }
 
@@ -151,6 +167,24 @@ export class RutubeAdapter implements PlayerAdapter {
     return this.inAd || this.inAdvertState;
   }
 
+  /**
+   * Локальный пропуск рекламы. Настройка хранится только в этом браузере и не уходит в комнату:
+   * адаптер сам перестаёт ждать ролик, как только плеер пришлёт adSkippableStateChange (есть кнопка «Пропустить»).
+   */
+  setAdSkipEnabled(enabled: boolean): void {
+    this.adSkipEnabled = enabled;
+    if (enabled) {
+      this.maybeSkipAd();
+    } else if (this.skipRetry !== null) {
+      clearTimeout(this.skipRetry);
+      this.skipRetry = null;
+    }
+  }
+
+  get isAdSkipEnabled(): boolean {
+    return this.adSkipEnabled;
+  }
+
   on(event: PlayerEvent, handler: PlayerEventHandler): () => void {
     const set = this.listeners.get(event);
     if (!set) return () => undefined;
@@ -186,6 +220,7 @@ export class RutubeAdapter implements PlayerAdapter {
     this.lastTime = null;
     this.lastTimeAt = 0;
     this.duration = null;
+    this.resetSkipState();
     for (const set of this.listeners.values()) set.clear();
   }
 
@@ -292,6 +327,7 @@ export class RutubeAdapter implements PlayerAdapter {
             this.inAd = true;
             this.inAdvertState = true;
             this.adRollComplete = false;
+            this.resetSkipState();
             this.emit('ad-start');
           }
         } else {
@@ -309,6 +345,12 @@ export class RutubeAdapter implements PlayerAdapter {
           this.inAdvertState = false;
           this.adRollComplete = false;
         }
+        break;
+      }
+      case 'ad-skippable': {
+        // Кнопка «Пропустить» появилась в ролике — при включённой настройке жмём её локально.
+        this.adSkippable = true;
+        this.maybeSkipAd();
         break;
       }
       case 'ended':
@@ -337,7 +379,37 @@ export class RutubeAdapter implements PlayerAdapter {
     if (!this.inAd) return;
     this.inAd = false;
     this.lastTimeAt = this.env.now();
+    this.resetSkipState();
     this.emit('ad-end');
+  }
+
+  private resetSkipState(): void {
+    this.adSkippable = false;
+    this.skipAttempts = 0;
+    if (this.skipRetry !== null) {
+      clearTimeout(this.skipRetry);
+      this.skipRetry = null;
+    }
+  }
+
+  /**
+   * Отправляет player:skipAd только когда ролик реально идёт и плеер уже разрешил пропуск
+   * (до adSkippableStateChange команда игнорируется). Если ролик не завершился за SKIP_RETRY_MS —
+   * повторяет попытку, всего не больше MAX_SKIP_ATTEMPTS на ролик.
+   */
+  private maybeSkipAd(): void {
+    if (!this.adSkipEnabled || !this.ready) return;
+    if (!this.adSkippable || !this.inAd) return;
+    if (this.skipAttempts >= MAX_SKIP_ATTEMPTS) return;
+    this.skipAttempts += 1;
+    const attempt = this.skipAttempts;
+    if (this.skipRetry !== null) clearTimeout(this.skipRetry);
+    this.post({ type: 'player:skipAd', data: {} });
+    this.skipRetry = setTimeout(() => {
+      this.skipRetry = null;
+      if (!this.inAd || this.skipAttempts !== attempt) return;
+      this.maybeSkipAd();
+    }, this.skipRetryMs);
   }
 
   private emitEnded(): void {

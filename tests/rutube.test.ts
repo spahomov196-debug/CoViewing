@@ -86,6 +86,8 @@ test('classifyRutubeMessage: события Embed API превращаются �
   assert.deepEqual(classifyRutubeMessage({ type: 'player:durationChange', data: { duration: 600 } }), { kind: 'duration', duration: 600 });
   assert.deepEqual(classifyRutubeMessage({ type: 'player:rollState', data: { type: 'preroll5', state: 'play' } }), { kind: 'ad', state: 'play' });
   assert.deepEqual(classifyRutubeMessage({ type: 'player:rollState', data: { type: 'preroll5', state: 'complete' } }), { kind: 'ad', state: 'complete' });
+  // Недокументированное событие Rutube: кнопка «Пропустить» появилась в ролике.
+  assert.deepEqual(classifyRutubeMessage({ type: 'player:adSkippableStateChange', data: { aformat: 'preroll2', currentTime: 0.017 } }), { kind: 'ad-skippable' });
   assert.deepEqual(classifyRutubeMessage({ type: 'player:playComplete', data: {} }), { kind: 'ended' });
   assert.deepEqual(classifyRutubeMessage({ type: 'player:error', data: { message: 'boom' } }), { kind: 'error', message: 'boom' });
 });
@@ -101,4 +103,5 @@ test('encodeRutubeCommand: формат CommandJSON из документаци�
   assert.equal(encodeRutubeCommand('player:play', {}), '{"type":"player:play","data":{}}');
   assert.equal(encodeRutubeCommand('player:pause', {}), '{"type":"player:pause","data":{}}');
   assert.equal(encodeRutubeCommand('player:setCurrentTime', { time: 60 }), '{"type":"player:setCurrentTime","data":{"time":60}}');
+  assert.equal(encodeRutubeCommand('player:skipAd', {}), '{"type":"player:skipAd","data":{}}');
 });

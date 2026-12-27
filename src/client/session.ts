@@ -37,6 +37,7 @@ function safeRemove(key: string): void {
 const participantKey = (roomId: string) => `coviewing:participant:${roomId}`;
 const hostKey = (roomId: string) => `coviewing:host:${roomId}`;
 const NICKNAME_KEY = 'coviewing:nickname';
+const AD_SKIP_KEY = 'coviewing:adSkip';
 
 function randomId(): string {
   const bytes = new Uint8Array(16);
@@ -67,5 +68,13 @@ export const session = {
   },
   setNickname(nickname: string): void {
     safeSet(NICKNAME_KEY, nickname);
+  },
+  /** Локальная настройка устройства: пропускать рекламу Rutube, когда плеер разрешает пропуск. */
+  adSkipEnabled(): boolean {
+    return safeGet(AD_SKIP_KEY) === '1';
+  },
+  setAdSkipEnabled(enabled: boolean): void {
+    if (enabled) safeSet(AD_SKIP_KEY, '1');
+    else safeRemove(AD_SKIP_KEY);
   },
 };

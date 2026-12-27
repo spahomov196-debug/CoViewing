@@ -20,6 +20,7 @@ class ScriptedPlayer implements PlayerAdapter {
   time: number | null = null;
   duration: number | null = 600;
   blocked = false;
+  adSkipValues: boolean[] = [];
   calls: Call[] = [];
   mountHandler: ((source: Source) => Promise<void>) | null = null;
   private listeners = new Map<PlayerEvent, Set<PlayerEventHandler>>();
@@ -67,6 +68,9 @@ class ScriptedPlayer implements PlayerAdapter {
   }
   isBlocked(): boolean {
     return this.blocked;
+  }
+  setAdSkipEnabled(enabled: boolean): void {
+    this.adSkipValues.push(enabled);
   }
   on(event: PlayerEvent, handler: PlayerEventHandler): () => void {
     let set = this.listeners.get(event);
@@ -305,6 +309,56 @@ test('host: ended превращается в паузу на длительно
   assert.ok(ended && ended.type === 'playback:intent');
   assert.equal(ended.action, 'pause');
   assert.equal(ended.position, 600);
+  t.controller.destroy();
+});
+
+test('локальный пропуск рекламы: настройка уходит в адаптер при монтировании и применении, в сеть не отправляется', async () => {
+  const t = setup('host');
+  joinHost(t, SOURCE, playback(0, false));
+  await flush();
+  await sleep(150);
+  // По умолчанию выключено и адаптер получил false при монтировании.
+  assert.equal(t.controller.getState().adSkipEnabled, false);
+  assert.equal(t.player.adSkipValues.at(-1), false);
+  t.controller.setAdSkipEnabled(true);
+  assert.equal(t.controller.getState().adSkipEnabled, true);
+  assert.equal(t.player.adSkipValues.at(-1), true);
+  // В комнату и на сервер эта настройка не уходит.
+  assert.equal(t.sent.filter((m) => JSON.stringify(m).includes('adSkip')).length, 0);
+  assert.ok(t.sent.every((m) => !('adSkipEnabled' in (m as Record<string, unknown>))));
+  t.controller.setAdSkipEnabled(false);
+  assert.equal(t.player.adSkipValues.at(-1), false);
+  t.controller.destroy();
+});
+
+test('локальный пропуск рекламы: у гостя не создаёт intent и не меняет состояние комнаты; adPlaying для оверлея', async () => {
+  const t = setup('guest');
+  t.controller.start();
+  t.push({
+    type: 'room:joined',
+    role: 'guest',
+    participantId: 'guest-participant-1',
+    snapshot: { roomId: 'AAAAAAAAAAAA', source: SOURCE, playback: playback(10, true, Date.now()), revision: 3, hostId: 'host-participant-1', participants: [] },
+    serverNow: Date.now(),
+  });
+  t.controller.attachPlayerContainer(t.container);
+  await flush();
+  await flush();
+  await sleep(160);
+  assert.equal(t.controller.getState().playerStatus, 'ready');
+  assert.equal(t.controller.getState().adPlaying, false);
+  t.player.fire('ad-start');
+  assert.equal(t.controller.getState().adPlaying, true, 'оверлей «идёт реклама» виден только на этом устройстве');
+  t.controller.setAdSkipEnabled(true);
+  assert.equal(t.controller.getState().adSkipEnabled, true);
+  assert.equal(t.player.adSkipValues.at(-1), true);
+  const sentBefore = t.sent.length;
+  // Включение локального пропуска не шлёт гостевых сообщений хосту/серверу.
+  assert.equal(t.sent.length, sentBefore);
+  t.player.fire('ad-end');
+  assert.equal(t.controller.getState().adPlaying, false);
+  // Никаких intent гость по-прежнему не отправляет.
+  assert.equal(t.sent.filter((m) => m.type === 'playback:intent').length, 0);
   t.controller.destroy();
 });
 

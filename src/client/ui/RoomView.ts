@@ -5,6 +5,8 @@ export type RoomViewHandlers = {
   onInviteLink(): string;
   onSetSource(url: string): void;
   onSync(): void;
+  /** Локальная настройка устройства: пропускать рекламу Rutube (в комнату не уходит). */
+  onAdSkipChange(enabled: boolean): void;
 };
 
 export type RoomView = {
@@ -50,12 +52,29 @@ export function createRoomView(root: HTMLElement, handlers: RoomViewHandlers): R
   const playerContainer = el('div', { class: 'player-container', id: 'player-container' });
   const playerPlaceholder = el('p', { class: 'player-placeholder', id: 'player-placeholder' }, 'Ведущий ещё не выбрал видео');
   const playerMessage = el('p', { class: 'player-message', id: 'player-message', role: 'alert', hidden: true });
+  /** Оверлей поверх iframe, пока у этого устройства идёт реклама: подсказка + настройка (если выкл.). */
+  const adOverlay = el('div', { class: 'ad-overlay', id: 'ad-overlay', hidden: true, role: 'status' });
+  const adOverlayText = el('p', { class: 'ad-overlay-text', id: 'ad-overlay-text' }, 'Реклама идёт только у вас — остальные продолжают смотреть. Плеер сам пропустит ролик, когда появится кнопка «Пропустить».');
+  const enableSkipButton = el('button', { type: 'button', class: 'primary small', id: 'ad-enable-skip' }, 'Пропускать рекламу на этом устройстве') as HTMLButtonElement;
+  enableSkipButton.addEventListener('click', () => handlers.onAdSkipChange(true));
+  adOverlay.append(adOverlayText, el('div', { class: 'row ad-overlay-actions' }, enableSkipButton));
 
   // Управление синхронизацией.
   const syncButton = el('button', { type: 'button', class: 'primary', id: 'sync-button' }, 'Синхронизировать') as HTMLButtonElement;
   syncButton.addEventListener('click', () => handlers.onSync());
   const syncHint = el('span', { class: 'muted', id: 'sync-hint' }, '');
   const diagnostics = el('code', { class: 'diagnostics', id: 'sync-diagnostics' }, '');
+
+  // Локальный пропуск рекламы: настройка только этого браузера/устройства.
+  const adSkipToggle = el('input', { type: 'checkbox', id: 'ad-skip-toggle' }) as HTMLInputElement;
+  adSkipToggle.addEventListener('change', () => handlers.onAdSkipChange(adSkipToggle.checked));
+  const adSkipRow = el(
+    'label',
+    { class: 'toggle', for: 'ad-skip-toggle' },
+    adSkipToggle,
+    el('span', {}, 'Локальный пропуск рекламы'),
+  );
+  const adSkipHint = el('span', { class: 'muted ad-skip-hint', id: 'ad-skip-hint' }, 'только на этом устройстве; когда Rutube покажет «Пропустить»');
 
   const errorBanner = el('p', { class: 'banner error', id: 'room-error', role: 'alert', hidden: true });
 
@@ -86,7 +105,7 @@ export function createRoomView(root: HTMLElement, handlers: RoomViewHandlers): R
       { class: 'watch card' },
       sourceForm,
       guestHint,
-      el('div', { class: 'player-frame' }, playerContainer, playerPlaceholder, playerMessage),
+      el('div', { class: 'player-frame' }, playerContainer, playerPlaceholder, adOverlay, playerMessage),
       el(
         'div',
         { class: 'sync-bar' },
@@ -94,6 +113,7 @@ export function createRoomView(root: HTMLElement, handlers: RoomViewHandlers): R
         syncHint,
         diagnostics,
       ),
+      el('div', { class: 'ad-skip-row' }, adSkipRow, adSkipHint),
     ),
     el(
       'section',
@@ -201,6 +221,20 @@ export function createRoomView(root: HTMLElement, handlers: RoomViewHandlers): R
     const message = closed ? null : state.playerMessage ?? (state.playerStatus === 'error' ? 'Плеер не загрузился' : null);
     playerMessage.hidden = message === null;
     playerMessage.textContent = message ?? '';
+
+    // Реклама идёт только у этого устройства; остальных она не касается (их время и статус — в комнате).
+    adOverlay.hidden = closed || !state.adPlaying;
+    enableSkipButton.hidden = state.adSkipEnabled;
+    adOverlayText.textContent = state.adSkipEnabled
+      ? 'Реклама идёт только у вас — остальные продолжают смотреть. Ждём кнопку «Пропустить» — пропустим автоматически.'
+      : 'Реклама идёт только у вас — остальные продолжают смотреть.';
+
+    // Настройка локальная: не зависит от роли, комнаты и сервера.
+    adSkipToggle.checked = state.adSkipEnabled;
+    adSkipToggle.disabled = closed;
+    adSkipHint.textContent = state.adSkipEnabled
+      ? 'включено: ролики пропускаются на этом устройстве, как только Rutube покажет «Пропустить»'
+      : 'только на этом устройстве; когда Rutube покажет «Пропустить»';
 
     renderParticipants(state);
 

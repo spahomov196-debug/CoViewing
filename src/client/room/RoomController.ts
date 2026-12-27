@@ -29,6 +29,10 @@ export type RoomViewState = {
   closeReason: string | null;
   playerStatus: 'none' | 'loading' | 'ready' | 'error';
   playerMessage: string | null;
+  /** Локальная настройка этого устройства: пропускать рекламу Rutube, когда появится кнопка «Пропустить». */
+  adSkipEnabled: boolean;
+  /** Идёт рекламный ролик (для оверлея «Пропускаем рекламу…»). */
+  adPlaying: boolean;
 };
 
 export const INITIAL_ROOM_STATE: Omit<RoomViewState, 'roomId' | 'nickname'> = {
@@ -43,6 +47,8 @@ export const INITIAL_ROOM_STATE: Omit<RoomViewState, 'roomId' | 'nickname'> = {
   closeReason: null,
   playerStatus: 'none',
   playerMessage: null,
+  adSkipEnabled: false,
+  adPlaying: false,
 };
 
 export type SocketHandlers = {
@@ -68,6 +74,8 @@ export type RoomControllerDeps = {
   onChange?: (state: RoomViewState) => void;
   onDiagnostics?: (snapshot: SyncSnapshot) => void;
   createEngineOptions?: () => Partial<ConstructorParameters<typeof SyncEngine>[2]>;
+  /** Начальное значение локального пропуска рекламы (обычно из настроек устройства). */
+  adSkipEnabled?: boolean;
 };
 
 const PING_INTERVAL_MS = 4000;
@@ -109,14 +117,18 @@ export class RoomController {
   private mountToken = 0;
   /** Плеер готов, но применяется состояние комнаты: не считаем это намерением пользователя. */
   private applyingReadySync = false;
+  /** Локальный пропуск рекламы; адаптер получает значение при каждом монтировании. */
+  private adSkipEnabled: boolean;
 
   constructor(deps: RoomControllerDeps) {
     this.deps = deps;
     this.hostToken = deps.hostToken;
+    this.adSkipEnabled = deps.adSkipEnabled === true;
     this.state = {
       ...INITIAL_ROOM_STATE,
       roomId: deps.roomId,
       nickname: deps.nickname,
+      adSkipEnabled: this.adSkipEnabled,
       source: null,
       playback: null,
     };
@@ -144,6 +156,14 @@ export class RoomController {
     if (this.playerContainer === container) return;
     this.playerContainer = container;
     void this.ensureSource();
+  }
+
+  /** Локальный пропуск рекламы: только это устройство, в комнату не отправляется. */
+  setAdSkipEnabled(enabled: boolean): void {
+    if (this.destroyed) return;
+    this.adSkipEnabled = enabled;
+    this.adapter.setAdSkipEnabled?.(enabled);
+    this.setState({ adSkipEnabled: enabled });
   }
 
   /** Кнопка «Синхронизировать»: у хоста — разослать своё состояние, у гостя — подтянуться к комнате. */
@@ -361,8 +381,14 @@ export class RoomController {
       this.adapter.on('pause', onIntent('pause')),
       this.adapter.on('seek', onIntent('seek')),
       this.adapter.on('ended', () => this.hostEnded()),
-      this.adapter.on('ad-start', () => this.hostAdStarted()),
-      this.adapter.on('ad-end', () => this.hostAdEnded()),
+      this.adapter.on('ad-start', () => {
+        this.setState({ adPlaying: true });
+        this.hostAdStarted();
+      }),
+      this.adapter.on('ad-end', () => {
+        this.setState({ adPlaying: false });
+        this.hostAdEnded();
+      }),
       this.adapter.on('error', () => {
         if (this.mountedVideoId || this.mountingVideoId) this.setState({ playerMessage: 'Плеер Rutube сообщил об ошибке воспроизведения' });
       }),
@@ -476,7 +502,8 @@ export class RoomController {
     const token = ++this.mountToken;
     this.unbindPlayer();
     this.adapter.destroy();
-    this.setState({ playerStatus: 'loading', playerMessage: null });
+    this.adapter.setAdSkipEnabled?.(this.adSkipEnabled);
+    this.setState({ playerStatus: 'loading', playerMessage: null, adPlaying: false });
     container.replaceChildren();
 
     try {
