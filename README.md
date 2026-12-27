@@ -41,6 +41,8 @@ npm start          # http://localhost:8787
 
 ## Деплой
 
+**Живой фронтенд:** https://spahomov196-debug.github.io/CoViewing/ (GitHub Pages, workflow `Deploy frontend to GitHub Pages`, SHA `2427b2c`). Сейчас это только статика: кнопка «Создать комнату» вернёт `Сервер не создал комнату (HTTP 405)`, пока не заданы `VITE_API_BASE` и `VITE_WS_URL` и не поднят бэкенд.
+
 ### Вариант 1 — один Node-процесс (Render / Railway / VPS)
 
 `render.yaml` описывает web-сервис `coviewing-server`: `npm ci --include=dev && npm run build`, старт `npm start`, health-check `/api/health`, бесплатный план. После деплоя сайт доступен по адресу вида `https://coviewing-server.onrender.com` — это и фронтенд, и WebSocket на одном origin, `ALLOWED_ORIGINS` не нужен. Ограничения бесплатного Render: сервис засыпает без трафика (первый заход 30–60 с), комнаты в памяти теряются при рестарте, WebSocket может обрываться при засыпании.
@@ -63,6 +65,8 @@ $env:BASE_PATH='/coviewing/'; $env:VITE_API_BASE='https://coviewing-server.onren
 ```
 
 В `dist/index.html` пути ассетов станут `/coviewing/assets/...`, рядом появятся `404.html` и `.nojekyll`. Переменные сборки читаются из `import.meta.env` в `src/client/config.ts`; при обычном `npm run build` (без `BASE_PATH`) клиент ходит на тот же origin.
+
+Production-режим GitHub Pages (`room/<ID>` отдаёт 404 и редиректит `404.html`) и раздельный хостинг проверены локально: `npm run build` с `BASE_PATH=/CoViewing/`, `VITE_API_BASE=http://127.0.0.1:8790`, `VITE_WS_URL=ws://127.0.0.1:8790/ws`, бэкенд с `ALLOWED_ORIGINS=https://spahomov196-debug.github.io,http://127.0.0.1:8791`, статика под префиксом `/CoViewing/`; `node scripts/e2e-browser.mjs 0c0c6fc1eee8c2c40019f94b492124ee http://127.0.0.1:8791/CoViewing/` → 34/34 (лог `artifacts/e2e-pages-build.log`).
 
 ## Проверка синхронизации в двух вкладках вручную
 

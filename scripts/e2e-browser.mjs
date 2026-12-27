@@ -12,6 +12,8 @@ import { mkdirSync } from 'node:fs';
 
 const VIDEO_ID = process.argv[2] ?? '0c0c6fc1eee8c2c40019f94b492124ee';
 const BASE = process.argv[3] ?? 'http://127.0.0.1:8787';
+/** Адрес приложения с завершающим слэшем: BASE или BASE + '/' (Pages-сборка живёт в подпапке /<repo>/). */
+const APP_BASE = BASE.endsWith('/') ? BASE : `${BASE}/`;
 const EDGE = 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe';
 const OUT = 'artifacts';
 mkdirSync(OUT, { recursive: true });
@@ -120,14 +122,14 @@ const waitSynced = async (page, tolerance, { minTarget = 0, timeoutMs = 90000, r
 };
 
 // ======================= 1. Создание комнаты =======================
-await host.goto(BASE, { waitUntil: 'domcontentloaded' });
+await host.goto(APP_BASE, { waitUntil: 'domcontentloaded' });
 await host.fill('#nickname', 'Аня');
 await host.click('#create-room');
 await host.waitForSelector('#room-id-label');
 const roomId = (await host.textContent('#room-id-label'))?.trim() ?? '';
 check('комната создана, ID в адресе', /\/room\/[A-Za-z0-9_-]{12}$/.test(host.url()) && /^[A-Za-z0-9_-]{12}$/.test(roomId), `${roomId} (${host.url()})`);
 const inviteLink = await host.inputValue('#invite-link');
-check('ссылка-приглашение содержит ID и не содержит hostToken', inviteLink === `${BASE}/room/${roomId}`, inviteLink);
+check('ссылка-приглашение содержит ID и не содержит hostToken', inviteLink === `${APP_BASE}room/${roomId}`, inviteLink);
 const hostStorage = await host.evaluate(() => Object.fromEntries(Object.entries(sessionStorage)));
 check('hostToken хранится только в sessionStorage хоста', typeof hostStorage[`coviewing:host:${roomId}`] === 'string', Object.keys(hostStorage).join(', '));
 await host.waitForSelector('#role-badge[data-role="host"]');
