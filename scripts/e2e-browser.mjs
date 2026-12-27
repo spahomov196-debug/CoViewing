@@ -196,7 +196,8 @@ const clickHostPlay = async () => {
 await clickHostPlay();
 let playIntent = await waitFor(async () => findHostIntent('play', playStart), 120000, 500);
 check('play хоста дошёл до сервера как playback:intent(play)', Boolean(playIntent), playIntent ? `position=${playIntent.payload.position}` : 'нет playback:intent(play)');
-const guestPlay = guestPlayback((p) => p.playback.playing === true, playIntent?.t ?? playStart);
+// Ждём кадр у гостя с поллингом: рассылка через Worker/DO приходит через ~100–300 мс после intent.
+const guestPlay = await waitFor(() => guestPlayback((p) => p.playback.playing === true, playIntent?.t ?? playStart), 8000, 100);
 check('гость получил room:playback(playing=true)', Boolean(guestPlay), guestPlay ? `revision=${guestPlay.payload.revision}, position=${guestPlay.payload.playback.position.toFixed(2)}` : '');
 if (guestPlay) {
   check('источник в рассылке совпадает с выбранным Rutube-видео', guestPlay.payload.source?.videoId === VIDEO_ID, JSON.stringify(guestPlay.payload.source));
@@ -272,7 +273,7 @@ for (let i = 0; i < 10 && !pauseIntent; i += 1) {
   pauseIntent = findHostIntent('pause', pauseClickAt);
 }
 check('пауза ведущего дошла до сервера как playback:intent(pause)', Boolean(pauseIntent), pauseIntent ? `position=${pauseIntent.payload.position.toFixed(2)}` : 'нет playback:intent(pause)');
-const guestPause = guestPlayback((p) => p.playback.playing === false && p.revision >= (guestPlay?.payload.revision ?? 1), pauseIntent?.t ?? pauseClickAt);
+const guestPause = await waitFor(() => guestPlayback((p) => p.playback.playing === false && p.revision >= (guestPlay?.payload.revision ?? 1), pauseIntent?.t ?? pauseClickAt), 8000, 100);
 check('гость получил room:playback(playing=false)', Boolean(guestPause), guestPause ? `revision=${guestPause.payload.revision}, position=${guestPause.payload.playback.position.toFixed(2)}` : '');
 
 // После паузы комната не должна «уезжать»: цель фиксирована, ведущий и гость стоят около неё.
@@ -320,11 +321,11 @@ if (!seekIntent) {
   seekIntent = findHostIntent('seek', seekStart);
 }
 check('перемотка хоста дошла до сервера как playback:intent(seek)', Boolean(seekIntent), seekIntent ? `position=${seekIntent.payload.position.toFixed(2)}` : 'нет playback:intent(seek)');
-const guestSeek = guestPlayback((p) => {
+const guestSeek = await waitFor(() => guestPlayback((p) => {
   if (p.revision < (guestPause?.payload.revision ?? 2)) return false;
   if (!seekIntent) return p.revision > (guestPause?.payload.revision ?? 2);
   return Math.abs(p.playback.position - seekIntent.payload.position) < 0.01;
-}, seekIntent?.t ?? seekStart);
+}, seekIntent?.t ?? seekStart), 8000, 100);
 check('гость получил room:playback с новой позицией', Boolean(guestSeek), guestSeek ? `revision=${guestSeek.payload.revision}, position=${guestSeek.payload.playback.position.toFixed(2)}` : '');
 if (seekIntent) {
   const expected = seekIntent.payload.position;
