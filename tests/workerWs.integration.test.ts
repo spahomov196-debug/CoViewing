@@ -106,10 +106,10 @@ test('Worker: health и создание комнаты (CORS для GitHub Page
 
 test('Worker: GET /api/rutube/search — живой поиск через Rutube с CORS для Pages и валидацией', { skip: !BASE }, async () => {
   // Короткий запрос отсекается до похода в сеть.
-  const short = await fetch(`${BASE}/api/rutube/search?query=a`, { headers: { Origin: PAGES_ORIGIN } });
+  const short = await fetch(`${BASE}/api/rutube/search?query=${encodeURIComponent('ма')}`, { headers: { Origin: PAGES_ORIGIN } });
   assert.equal(short.status, 400);
   assert.equal(short.headers.get('access-control-allow-origin'), PAGES_ORIGIN);
-  assert.equal(typeof ((await short.json()) as { error: string }).error, 'string');
+  assert.match(((await short.json()) as { error: string }).error, /3 символа/);
 
   const page = await fetch(`${BASE}/api/rutube/search?query=${encodeURIComponent('кот')}&page=1&pageSize=6`, { headers: { Origin: PAGES_ORIGIN } });
   assert.equal(page.status, 200);

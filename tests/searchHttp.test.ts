@@ -33,13 +33,14 @@ test('HTTP: GET /api/rutube/search — валидация запроса, CORS �
     return realFetch(input as RequestInfo, init);
   }) as typeof fetch;
   try {
-    // Короткий запрос — 400 без похода в сеть.
-    const short = await localFetch(`${base}/api/rutube/search?query=a`, { headers: { Connection: 'close' } });
+    // Короткий запрос (2 символа) — 400 без похода в сеть.
+    const short = await localFetch(`${base}/api/rutube/search?query=${encodeURIComponent('ма')}`, { headers: { Connection: 'close' } });
     assert.equal(short.status, 400);
-    assert.ok(typeof (await short.json() as { error: string }).error === 'string');
+    const shortBody = (await short.json()) as { error: string };
+    assert.match(shortBody.error, /3 символа/);
     assert.equal(seen.length, 0);
 
-    const badPage = await localFetch(`${base}/api/rutube/search?query=кот&page=abc`, { headers: { Connection: 'close' } });
+    const badPage = await localFetch(`${base}/api/rutube/search?query=${encodeURIComponent('кот')}&page=abc`, { headers: { Connection: 'close' } });
     assert.equal(badPage.status, 400);
     await badPage.text();
 

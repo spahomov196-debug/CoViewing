@@ -490,12 +490,15 @@ label.toggle input {
   cursor: pointer;
 }
 
-/* Поиск видео на Rutube (только у ведущего). */
+/* Поиск видео на Rutube (только у ведущего): строка поиска + выпадающий список-оверлей. */
 .search-box {
+  position: relative;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 6px;
   padding-top: 4px;
+  /* Слой повыше соседних секций, чтобы оверлей списка гарантированно ложился поверх них. */
+  z-index: 20;
 }
 
 .search-box[hidden] {
@@ -506,36 +509,85 @@ label.toggle input {
   display: flex;
   flex-direction: column;
   gap: 6px;
+  margin: 0;
 }
 
 .search-form label {
   margin: 0;
 }
 
-.search-status {
-  margin: 0;
-  font-size: 0.86rem;
+.search-input-row {
+  position: relative;
 }
 
-.search-status[hidden] {
-  display: none;
+.search-input-row input[type='text'] {
+  width: 100%;
+  padding-right: 38px;
 }
 
-.search-status[data-kind='error'] {
-  color: var(--warn);
+/* Иконка лупы внутри строки — чисто декоративная. */
+.search-input-row::after {
+  content: '';
+  position: absolute;
+  right: 14px;
+  top: 50%;
+  width: 12px;
+  height: 12px;
+  margin-top: -7px;
+  border: 2px solid var(--muted);
+  border-radius: 50%;
+  pointer-events: none;
 }
 
-.search-results-wrap[hidden] {
+.search-input-row::before {
+  content: '';
+  position: absolute;
+  right: 12px;
+  top: 50%;
+  width: 7px;
+  height: 2px;
+  margin-top: 5px;
+  background: var(--muted);
+  transform: rotate(45deg);
+  transform-origin: right center;
+  pointer-events: none;
+}
+
+/*
+ * Выпадающий список: position: absolute внутри .search-box, поэтому не участвует в потоке
+ * и не растягивает страницу — ложится поверх элементов ниже. Высота ограничена и список
+ * прокручивается сам (max-height: min(420px, 60vh)).
+ */
+.search-dropdown {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  right: 0;
+  z-index: 30;
+  max-height: min(420px, 60vh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.55);
+}
+
+.search-dropdown[hidden] {
   display: none;
 }
 
 .search-results {
   list-style: none;
-  margin: 0 0 12px;
-  padding: 0;
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 210px), 1fr));
-  gap: 14px;
+  margin: 0;
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.search-results[hidden] {
+  display: none;
 }
 
 .search-item {
@@ -543,45 +595,45 @@ label.toggle input {
   min-width: 0;
 }
 
+/* Строка списка: обложка 16:9 слева, справа — полное название и канал под ним. */
 .search-card {
   display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  gap: 6px;
+  flex-direction: row;
+  align-items: flex-start;
+  gap: 12px;
   width: 100%;
-  padding: 0 0 8px;
+  padding: 6px;
   margin: 0;
-  background: var(--surface-2);
+  background: transparent;
   color: var(--text);
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  overflow: hidden;
+  border: 1px solid transparent;
+  border-radius: 10px;
   cursor: pointer;
   text-align: left;
   font: inherit;
   font-weight: 400;
   text-transform: none;
   letter-spacing: normal;
-  transition: border-color 120ms ease, transform 120ms ease;
 }
 
 .search-card:hover,
 .search-card:focus-visible {
-  border-color: var(--accent);
-  transform: translateY(-1px);
+  background: var(--surface-2);
+  border-color: var(--border);
 }
 
 .search-card:focus-visible {
   outline: 2px solid var(--accent);
-  outline-offset: 2px;
+  outline-offset: -2px;
 }
 
 .search-thumb-wrap {
   position: relative;
-  display: block;
-  width: 100%;
+  flex: 0 0 auto;
+  width: 128px;
   aspect-ratio: 16 / 9;
-  background: #0a0d12;
+  border-radius: 8px;
+  overflow: hidden;
 }
 
 .search-thumb {
@@ -595,29 +647,39 @@ label.toggle input {
   display: flex;
   align-items: center;
   justify-content: center;
+  background: #0a0d12;
   color: var(--muted);
-  font-size: 0.8rem;
+  font-size: 0.72rem;
   letter-spacing: 0.06em;
   text-transform: uppercase;
 }
 
 .search-duration {
   position: absolute;
-  right: 6px;
-  bottom: 6px;
-  padding: 1px 6px;
-  border-radius: 6px;
-  background: rgba(5, 7, 11, 0.82);
+  right: 4px;
+  bottom: 4px;
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: rgba(5, 7, 11, 0.85);
   color: #fff;
-  font-size: 0.74rem;
+  font-size: 0.7rem;
   font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+
+.search-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  flex: 1 1 auto;
+  padding-top: 2px;
 }
 
 /* Полное название: без однострочного обрезка, переносится по словам. */
 .search-title {
   display: block;
-  padding: 0 10px;
-  margin-top: 2px;
+  margin: 0;
   font-size: 0.9rem;
   line-height: 1.28;
   font-weight: 600;
@@ -626,15 +688,41 @@ label.toggle input {
   white-space: normal;
 }
 
-/* Канал — отдельной строкой чуть ниже названия. */
+/* Канал — отдельной строкой ниже названия. */
 .search-author {
   display: block;
-  padding: 0 10px;
-  margin-top: auto;
+  margin: 0;
   color: var(--muted);
   font-size: 0.8rem;
   line-height: 1.3;
   overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.search-footer {
+  margin: 0;
+  padding: 8px 14px 10px;
+  color: var(--muted);
+  font-size: 0.78rem;
+  border-top: 1px solid var(--border);
+  text-align: center;
+}
+
+.search-footer[hidden] {
+  display: none;
+}
+
+.search-status {
+  margin: 0;
+  font-size: 0.86rem;
+}
+
+.search-status[hidden] {
+  display: none;
+}
+
+.search-status[data-kind='error'] {
+  color: var(--warn);
 }
 
 .sync-bar {

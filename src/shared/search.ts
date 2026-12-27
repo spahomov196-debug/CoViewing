@@ -14,7 +14,7 @@ export const SEARCH_PAGE_SIZE_DEFAULT = 12;
 export const SEARCH_PAGE_SIZE_MAX = 24;
 export const SEARCH_PAGE_MAX = 20;
 /** За сколько секунд истекает кэш результатов, если не передан Cache-Control. */
-export const SEARCH_MIN_QUERY_LENGTH = 2;
+export const SEARCH_MIN_QUERY_LENGTH = 3;
 
 const RUTUBE_SEARCH_ENDPOINT = 'https://rutube.ru/api/search/video/';
 const VIDEO_ID_PATTERN = /^[0-9a-fA-F]{32}$/;

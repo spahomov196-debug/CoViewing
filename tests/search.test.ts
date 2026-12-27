@@ -8,6 +8,7 @@ import {
   parseSearchParams,
   safeThumbnailUrl,
   searchItemEmbedUrl,
+  SEARCH_MIN_QUERY_LENGTH,
 } from '../src/shared/search';
 import { proxyRutubeSearch } from '../src/shared/rutubeSearchProxy';
 
@@ -17,6 +18,10 @@ const THUMB = 'https://pic.rtbcdn.ru/video/2026-05-24/10/fa/10faa8b32a28ad80d460
 test('normalizeSearchQuery: схлопывает пробелы, убирает управляющие символы, режет длину и отбрасывает мелочь', () => {
   assert.equal(normalizeSearchQuery('  матрица   \n 1999 '), 'матрица 1999');
   assert.equal(normalizeSearchQuery('a'), null, 'один символ — слишком коротко');
+  assert.equal(normalizeSearchQuery('ма'), null, 'два символа — тоже слишком коротко');
+  assert.equal(normalizeSearchQuery('  ма  '), null, 'пробелы не считаются за символы');
+  assert.equal(normalizeSearchQuery('мат'), 'мат', 'три символа — минимум для поиска');
+  assert.equal(SEARCH_MIN_QUERY_LENGTH, 3);
   assert.equal(normalizeSearchQuery('   '), null);
   assert.equal(normalizeSearchQuery(42), null);
   assert.equal(normalizeSearchQuery('x'.repeat(200))?.length, 80);
@@ -93,8 +98,8 @@ test('formatDuration и embed-ссылка карточки', () => {
 });
 
 test('proxyRutubeSearch: 400 на короткий запрос, 200 с нормализованным телом, 502/504 на сбои Rutube', async () => {
-  const bad = await proxyRutubeSearch(new URLSearchParams({ query: 'a' }), async () => { throw new Error('fetch не должен вызываться'); });
-  assert.deepEqual(bad, { ok: false, status: 400, error: 'Введите хотя бы 2 символа для поиска' });
+  const bad = await proxyRutubeSearch(new URLSearchParams({ query: 'ма' }), async () => { throw new Error('fetch не должен вызываться'); });
+  assert.deepEqual(bad, { ok: false, status: 400, error: 'Введите хотя бы 3 символа для поиска' });
 
   let requested = '';
   const good = await proxyRutubeSearch(new URLSearchParams({ query: 'кот', page: '2', pageSize: '5' }), async (input) => {
