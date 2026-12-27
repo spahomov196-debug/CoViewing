@@ -11,7 +11,7 @@
     "build": "vite build",
     "start": "tsx src/server/index.ts",
     "typecheck": "tsc --noEmit -p tsconfig.json",
-    "test": "node --import tsx --test --test-force-exit --test-concurrency=1 tests/playback.test.ts tests/rutube.test.ts tests/rooms.test.ts tests/syncEngine.test.ts tests/rutubeAdapter.test.ts tests/hostAdapter.test.ts tests/roomController.test.ts tests/ws.integration.test.ts tests/deploy.test.ts tests/workerRoom.test.ts",
+    "test": "node --import tsx --test --test-force-exit --test-concurrency=1 tests/playback.test.ts tests/rutube.test.ts tests/rooms.test.ts tests/syncEngine.test.ts tests/rutubeAdapter.test.ts tests/hostAdapter.test.ts tests/roomController.test.ts tests/ws.integration.test.ts tests/deploy.test.ts tests/search.test.ts tests/searchHttp.test.ts tests/workerRoom.test.ts",
     "test:worker": "node --import tsx --test --test-force-exit tests/workerWs.integration.test.ts",
     "dev:worker": "wrangler dev --config worker/wrangler.toml --port 8790",
     "deploy:worker": "wrangler deploy --config worker/wrangler.toml"

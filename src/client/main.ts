@@ -116,6 +116,7 @@ function renderRoom(target: HTMLElement, roomId: string): void {
   const view = createRoomView(target, {
     onInviteLink: () => inviteLink,
     onSetSource: (url) => controller.setSource(url),
+    onPickSearchResult: (videoId) => controller.playSearchResult(videoId),
     onSync: () => controller.syncNow(),
     onAdSkipChange: (enabled) => {
       // Локальная настройка устройства: переживает перезагрузку страницы, в комнату не отправляется.

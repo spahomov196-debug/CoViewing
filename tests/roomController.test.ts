@@ -465,6 +465,32 @@ test('room:closed закрывает комнату и останавливае�
   t.controller.destroy();
 });
 
+test('playSearchResult: только ведущий, только валидный 32-hex id, уходит обычный source:set', () => {
+  const host = setup('host');
+  joinHost(host);
+  host.sent.length = 0;
+  host.controller.playSearchResult('8584286624CD4E9FFA71C4A6233E69FE');
+  const msg = host.sent.find((m) => m.type === 'source:set');
+  assert.ok(msg && msg.type === 'source:set');
+  assert.equal(msg.url, 'https://rutube.ru/video/8584286624cd4e9ffa71c4a6233e69fe/');
+  // Мусор и попытка подсунуть чужой URL/HTML отклоняются на клиенте.
+  host.sent.length = 0;
+  host.controller.playSearchResult('short');
+  host.controller.playSearchResult('https://evil.example/video/8584286624cd4e9ffa71c4a6233e69fe/');
+  host.controller.playSearchResult('<script>alert(1)</script>');
+  assert.equal(host.sent.filter((m) => m.type === 'source:set').length, 0);
+  host.controller.destroy();
+
+  // Гость не может включать видео через поиск.
+  const guest = setup('guest');
+  guest.controller.start();
+  guest.push({ type: 'room:joined', role: 'guest', participantId: 'guest-participant-1', serverNow: Date.now(), snapshot: { roomId: 'AAAAAAAAAAAA', source: null, playback: playback(0, false), revision: 0, hostId: 'host-participant-1', participants: [] } });
+  guest.sent.length = 0;
+  guest.controller.playSearchResult('8584286624cd4e9ffa71c4a6233e69fe');
+  assert.equal(guest.sent.filter((m) => m.type === 'source:set').length, 0);
+  guest.controller.destroy();
+});
+
 test('room:error при входе переводит в error; ошибка во время игры не рвёт соединение', async () => {
   const t = setup('guest');
   t.controller.start();

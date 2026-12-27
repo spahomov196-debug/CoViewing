@@ -3,6 +3,7 @@ import { existsSync, readFileSync, statSync } from 'node:fs';
 import { extname, join, normalize, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { RoomStore } from './rooms';
+import { proxyRutubeSearch } from '../shared/rutubeSearchProxy';
 
 export type HttpOptions = {
   store: RoomStore;
@@ -157,6 +158,20 @@ export function createHttpServer(options: HttpOptions): Server {
         return;
       }
       sendJson(res, 201, { roomId: created.roomId, hostToken: created.hostToken, inviteUrl: `/room/${created.roomId}` }, extra);
+      return;
+    }
+
+    if (url.pathname === '/api/rutube/search' && method === 'GET') {
+      // Поиск видео Rutube: публичный API Rutube не отдаёт CORS, поэтому браузер ходит через нас.
+      const result = await proxyRutubeSearch(url.searchParams);
+      if (!result.ok) {
+        sendJson(res, result.status, { error: result.error }, extra);
+        return;
+      }
+      sendJson(res, 200, result.body, {
+        ...extra,
+        'Cache-Control': `public, max-age=${result.cacheSeconds}, s-maxage=${result.cacheSeconds}`,
+      });
       return;
     }
 

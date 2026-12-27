@@ -1,13 +1,15 @@
 /**
  * Cloudflare Worker: HTTP API комнат и маршрутизация WebSocket в Durable Object.
  *
- *   POST /api/rooms        → создать комнату { roomId, hostToken, inviteUrl }
- *   GET  /api/health       → { ok, protocol, backend }
- *   GET  /ws?room=<id>     → WebSocket-соединение с DO комнаты <id>
+ *   POST /api/rooms         → создать комнату { roomId, hostToken, inviteUrl }
+ *   GET  /api/health        → { ok, protocol, backend }
+ *   GET  /api/rutube/search?query=…&page=…&pageSize=… → поиск видео Rutube (прокси без CORS)
+ *   GET  /ws?room=<id>      → WebSocket-соединение с DO комнаты <id>
  *
  * Один DO = одна комната. Протокол сообщений тот же, что у Node-сервера (src/shared/protocol.ts).
  */
 import { PROTOCOL_VERSION, ROOM_ID_PATTERN } from '../src/shared/protocol';
+import { proxyRutubeSearch } from '../src/shared/rutubeSearchProxy';
 import type { WorkerEnv } from './env';
 import { randomRoomId } from './ids';
 import { RoomDO } from './room-do';
@@ -74,6 +76,13 @@ export default {
 
     if (url.pathname === '/api/health' && method === 'GET') {
       return json({ ok: true, protocol: PROTOCOL_VERSION, backend: 'cloudflare-durable-objects' }, 200, cors);
+    }
+
+    if (url.pathname === '/api/rutube/search' && method === 'GET') {
+      // Прокси к публичному поиску Rutube: браузерный fetch к rutube.ru блокируется CORS.
+      const result = await proxyRutubeSearch(url.searchParams, fetch);
+      if (!result.ok) return json({ error: result.error }, result.status, { ...cors, 'Cache-Control': 'no-store' });
+      return json(result.body, 200, { ...cors, 'Cache-Control': `public, max-age=${result.cacheSeconds}, s-maxage=${result.cacheSeconds}` });
     }
 
     if (url.pathname === '/api/rooms' && method === 'POST') {

@@ -104,6 +104,27 @@ test('Worker: health и создание комнаты (CORS для GitHub Page
   await evil.json();
 });
 
+test('Worker: GET /api/rutube/search — живой поиск через Rutube с CORS для Pages и валидацией', { skip: !BASE }, async () => {
+  // Короткий запрос отсекается до похода в сеть.
+  const short = await fetch(`${BASE}/api/rutube/search?query=a`, { headers: { Origin: PAGES_ORIGIN } });
+  assert.equal(short.status, 400);
+  assert.equal(short.headers.get('access-control-allow-origin'), PAGES_ORIGIN);
+  assert.equal(typeof ((await short.json()) as { error: string }).error, 'string');
+
+  const page = await fetch(`${BASE}/api/rutube/search?query=${encodeURIComponent('кот')}&page=1&pageSize=6`, { headers: { Origin: PAGES_ORIGIN } });
+  assert.equal(page.status, 200);
+  assert.equal(page.headers.get('access-control-allow-origin'), PAGES_ORIGIN);
+  const body = (await page.json()) as { items: Array<{ videoId: string; title: string; author: string; thumbnailUrl: string | null; durationSec: number | null }>; page: number; hasNext: boolean };
+  assert.ok(body.items.length >= 1 && body.items.length <= 6, `items=${body.items.length}`);
+  for (const item of body.items) {
+    assert.match(item.videoId, /^[0-9a-f]{32}$/);
+    assert.ok(item.title.length > 0 && item.author.length > 0, 'у каждой карточки есть название и канал');
+    if (item.thumbnailUrl !== null) assert.match(item.thumbnailUrl, /^https:\/\/[^/]+\.rtbcdn\.ru\//);
+  }
+  assert.equal(body.page, 1);
+  assert.equal(typeof body.hasNext, 'boolean');
+});
+
 test('Worker WS: play/pause/seek хоста синхронизируются гостю; гостю not_host; sync:request', { skip: !BASE }, async () => {
   const created = (await (await fetch(`${BASE}/api/rooms`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })).json()) as { roomId: string; hostToken: string };
   const { roomId, hostToken } = created;

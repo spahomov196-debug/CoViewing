@@ -1,9 +1,12 @@
 import type { RoomViewState } from '../room/RoomController';
 import { el } from './dom';
+import { createSearchPanel } from './SearchPanel';
 
 export type RoomViewHandlers = {
   onInviteLink(): string;
   onSetSource(url: string): void;
+  /** Ведущий выбрал видео из поиска Rutube: включаем его всей комнате. */
+  onPickSearchResult(videoId: string): void;
   onSync(): void;
   /** Локальная настройка устройства: пропускать рекламу Rutube (в комнату не уходит). */
   onAdSkipChange(enabled: boolean): void;
@@ -45,6 +48,10 @@ export function createRoomView(root: HTMLElement, handlers: RoomViewHandlers): R
     if (sourceInput.value.trim().length === 0) return;
     handlers.onSetSource(sourceInput.value);
   });
+
+  // Поиск видео на Rutube (только у ведущего): обложка, полное название, канал под ним.
+  const searchPanel = createSearchPanel({ onPick: (videoId) => handlers.onPickSearchResult(videoId) });
+
 
   const guestHint = el('p', { class: 'muted', id: 'guest-hint', hidden: true }, 'Видео и воспроизведением управляет создатель комнаты. Если картинка отстала или звук не запустился — нажмите «Синхронизировать».');
 
@@ -104,6 +111,7 @@ export function createRoomView(root: HTMLElement, handlers: RoomViewHandlers): R
       'section',
       { class: 'watch card' },
       sourceForm,
+      searchPanel.element,
       guestHint,
       el('div', { class: 'player-frame' }, playerContainer, playerPlaceholder, adOverlay, playerMessage),
       el(
@@ -189,6 +197,10 @@ export function createRoomView(root: HTMLElement, handlers: RoomViewHandlers): R
     errorBanner.textContent = state.error ?? '';
 
     sourceForm.hidden = !(isHost && (state.status === 'joined' || state.status === 'reconnecting' || state.status === 'open'));
+    // Поиск доступен только ведущему: выбор карточки меняет источник для всей комнаты.
+    const searchVisible = isHost && !closed;
+    searchPanel.setVisible(searchVisible);
+    searchPanel.setDisabled(!(searchVisible && (state.status === 'joined' || state.status === 'reconnecting' || state.status === 'open')));
     sourceButton.disabled = state.playerStatus === 'loading' && sourceInput.value.trim().length === 0;
     const sourceReady = state.status === 'joined';
     syncButton.disabled = !sourceReady || !state.source;

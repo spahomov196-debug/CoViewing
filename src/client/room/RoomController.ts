@@ -194,6 +194,16 @@ export class RoomController {
     this.socket.send({ type: 'source:set', url });
   }
 
+  /**
+   * Хост выбрал карточку в поиске Rutube. Сервер принимает только allowlist-ссылки rutube.ru,
+   * поэтому наружу уходит обычный URL видео — тот же путь, что и при вставке ссылки.
+   */
+  playSearchResult(videoId: string): void {
+    if (!this.joined || this.destroyed || this.state.role !== 'host') return;
+    if (!/^[0-9a-fA-F]{32}$/.test(videoId)) return;
+    this.setSource(`https://rutube.ru/video/${videoId.toLowerCase()}/`);
+  }
+
   destroy(): void {
     if (this.destroyed) return;
     this.destroyed = true;
