@@ -26,10 +26,10 @@ export function browserEnvironment(): RutubeEnvironment {
 }
 
 const SEEK_JUMP_THRESHOLD_SEC = 1.5;
-/** Сколько ждать rollState complete после skipAd, прежде чем повторить команду. */
-const SKIP_RETRY_MS = 1200;
-/** Максимум попыток пропуска на один ролик: если Rutube игнорирует команду, просто досматриваем рекламу. */
-const MAX_SKIP_ATTEMPTS = 3;
+/** Как часто повторять skipAd, пока идёт ролик: кнопка «Пропустить N» появляется раньше, чем плеер принимает команду. */
+const SKIP_RETRY_MS = 600;
+/** Сколько всего повторять попытки на один ролик, прежде чем признать, что плеер не поддерживает пропуск. */
+const SKIP_RETRY_WINDOW_MS = 30_000;
 const ALL_EVENTS: PlayerEvent[] = ['ready', 'play', 'pause', 'seek', 'ended', 'duration', 'ad-start', 'ad-end', 'error'];
 
 /**
@@ -47,9 +47,11 @@ export class RutubeAdapter implements PlayerAdapter {
   private adSkipEnabled: boolean;
   /** Плеер сообщил, что у текущего ролика появилась кнопка «Пропустить» (player:adSkippableStateChange). */
   private adSkippable = false;
-  private skipAttempts = 0;
+  /** Момент (Date.now), когда плеер впервые разрешил пропуск текущего ролика. */
+  private skipStartedAt: number | null = null;
   private skipRetry: ReturnType<typeof setTimeout> | null = null;
   private readonly skipRetryMs: number;
+  private readonly skipRetryWindowMs: number;
   private iframe: HTMLIFrameElement | null = null;
   private removeWindowListener: (() => void) | null = null;
   private readonly listeners = new Map<PlayerEvent, Set<PlayerEventHandler>>();
@@ -72,12 +74,13 @@ export class RutubeAdapter implements PlayerAdapter {
 
   constructor(
     env: RutubeEnvironment = browserEnvironment(),
-    options: { readyTimeoutMs?: number; adSkipEnabled?: boolean; skipRetryMs?: number } = {},
+    options: { readyTimeoutMs?: number; adSkipEnabled?: boolean; skipRetryMs?: number; skipRetryWindowMs?: number } = {},
   ) {
     this.env = env;
     this.readyTimeoutMs = options.readyTimeoutMs ?? 30_000;
     this.adSkipEnabled = options.adSkipEnabled === true;
     this.skipRetryMs = options.skipRetryMs ?? SKIP_RETRY_MS;
+    this.skipRetryWindowMs = options.skipRetryWindowMs ?? SKIP_RETRY_WINDOW_MS;
     for (const event of ALL_EVENTS) this.listeners.set(event, new Set());
   }
 
@@ -385,7 +388,7 @@ export class RutubeAdapter implements PlayerAdapter {
 
   private resetSkipState(): void {
     this.adSkippable = false;
-    this.skipAttempts = 0;
+    this.skipStartedAt = null;
     if (this.skipRetry !== null) {
       clearTimeout(this.skipRetry);
       this.skipRetry = null;
@@ -393,21 +396,21 @@ export class RutubeAdapter implements PlayerAdapter {
   }
 
   /**
-   * Отправляет player:skipAd только когда ролик реально идёт и плеер уже разрешил пропуск
-   * (до adSkippableStateChange команда игнорируется). Если ролик не завершился за SKIP_RETRY_MS —
-   * повторяет попытку, всего не больше MAX_SKIP_ATTEMPTS на ролик.
+   * Отправляет player:skipAd, только когда ролик реально идёт и плеер уже разрешил пропуск
+   * (до adSkippableStateChange команда игнорируется). Пока ролик не завершился, команда повторяется
+   * каждые skipRetryMs в пределах skipRetryWindowMs: в живом Rutube событие приходит с появлением
+   * кнопки «Пропустить N», а плеер принимает команду только когда истечёт обратный отсчёт.
    */
   private maybeSkipAd(): void {
     if (!this.adSkipEnabled || !this.ready) return;
     if (!this.adSkippable || !this.inAd) return;
-    if (this.skipAttempts >= MAX_SKIP_ATTEMPTS) return;
-    this.skipAttempts += 1;
-    const attempt = this.skipAttempts;
+    if (this.skipStartedAt === null) this.skipStartedAt = Date.now();
+    if (Date.now() - this.skipStartedAt >= this.skipRetryWindowMs) return;
     if (this.skipRetry !== null) clearTimeout(this.skipRetry);
     this.post({ type: 'player:skipAd', data: {} });
     this.skipRetry = setTimeout(() => {
       this.skipRetry = null;
-      if (!this.inAd || this.skipAttempts !== attempt) return;
+      if (!this.inAd) return;
       this.maybeSkipAd();
     }, this.skipRetryMs);
   }

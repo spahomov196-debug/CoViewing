@@ -39,7 +39,7 @@ class FakeIframe {
   }
 }
 
-function setup(options: { autoRespondPlay?: boolean } = {}) {
+function setup(options: { autoRespondPlay?: boolean; skipRetryMs?: number; skipRetryWindowMs?: number } = {}) {
   let now = 0;
   let windowListener: ((event: MessageEvent) => void) | null = null;
   let iframe: FakeIframe | null = null;
@@ -81,7 +81,7 @@ function setup(options: { autoRespondPlay?: boolean } = {}) {
     } as MessageEvent;
     windowListener(event);
   }
-  const adapter = new RutubeAdapter(env, { readyTimeoutMs: 500 });
+  const adapter = new RutubeAdapter(env, { readyTimeoutMs: 500, skipRetryMs: options.skipRetryMs, skipRetryWindowMs: options.skipRetryWindowMs });
   return {
     adapter,
     container: container as unknown as HTMLElement,
@@ -373,8 +373,36 @@ test('локальный пропуск рекламы: до adSkippableStateCha
   t.adapter.destroy();
 });
 
-test('локальный пропуск рекламы: если плеер не отреагировал, skipAd повторяется с ограничением попыток', async () => {
-  const t = setup();
+test('локальный пропуск рекламы: пока ролик идёт, skipAd повторяется в пределах окна, затем прекращается', async () => {
+  // Короткие таймеры: повтор каждые 40 мс, окно 160 мс (в бою 600 мс / 30 с).
+  const t = setup({ skipRetryMs: 40, skipRetryWindowMs: 160 });
+  const ready = t.adapter.mount(t.container, SOURCE);
+  t.deliver({ type: 'player:ready', data: {} });
+  await ready;
+  t.adapter.setAdSkipEnabled(true);
+  t.deliver({ type: 'player:rollState', data: { type: 'preroll1', state: 'play' } });
+  t.deliver({ type: 'player:adSkippableStateChange', data: { aformat: 'preroll1' } });
+  const skipCount = () => t.iframe?.posted.filter((p) => (p.message as { type: string }).type === 'player:skipAd').length ?? 0;
+  assert.equal(skipCount(), 1, 'первая команда сразу после события');
+  // Плеер молчит (как в живом Rutube с обратным отсчётом «Пропустить N») — команда повторяется.
+  await new Promise((r) => setTimeout(r, 60));
+  assert.ok(skipCount() >= 2, 'после skipRetryMs ушла повторная команда');
+  // Выключили настройку — повторы прекращаются.
+  t.adapter.setAdSkipEnabled(false);
+  const frozen = skipCount();
+  await new Promise((r) => setTimeout(r, 70));
+  assert.equal(skipCount(), frozen, 'после выключения настройки повторов нет');
+  // Прошло больше skipRetryWindowMs (160 мс с момента события) — даже после повторного включения
+  // адаптер больше не шлёт skipAd для этого ролика, чтобы не спамить плеер до конца длинной рекламы.
+  await new Promise((r) => setTimeout(r, 220));
+  t.adapter.setAdSkipEnabled(true);
+  await new Promise((r) => setTimeout(r, 100));
+  assert.equal(skipCount(), frozen, 'после окна skipRetryWindowMs новых попыток нет');
+  t.adapter.destroy();
+});
+
+test('локальный пропуск рекламы: повтор прекращается, как только ролик завершился', async () => {
+  const t = setup({ skipRetryMs: 30 });
   const ready = t.adapter.mount(t.container, SOURCE);
   t.deliver({ type: 'player:ready', data: {} });
   await ready;
@@ -383,23 +411,17 @@ test('локальный пропуск рекламы: если плеер не
   t.deliver({ type: 'player:adSkippableStateChange', data: { aformat: 'preroll1' } });
   const skipCount = () => t.iframe?.posted.filter((p) => (p.message as { type: string }).type === 'player:skipAd').length ?? 0;
   assert.equal(skipCount(), 1);
-  // Первая попытка проигнорирована — через skipRetryMs (в тесте 1200 мс) уходит вторая.
-  await new Promise((r) => setTimeout(r, 1250));
-  assert.equal(skipCount(), 2);
-  // Выключили настройку — повторы прекращаются.
-  t.adapter.setAdSkipEnabled(false);
-  await new Promise((r) => setTimeout(r, 1300));
-  assert.equal(skipCount(), 2, 'после выключения настройки повторов нет');
-  // Включаем снова и ждём исчерпание MAX_SKIP_ATTEMPTS=3.
-  t.adapter.setAdSkipEnabled(true);
-  assert.equal(skipCount(), 3);
-  await new Promise((r) => setTimeout(r, 1300));
-  assert.equal(skipCount(), 3, 'не больше трёх попыток на один ролик');
+  // Ролик завершился (complete → advert → playing) — таймер повтора снят.
+  t.deliver({ type: 'player:rollState', data: { type: 'preroll1', state: 'complete' } });
+  t.deliver({ type: 'player:changeState', data: { state: 'advert' } });
+  t.deliver({ type: 'player:changeState', data: { state: 'playing' } });
+  await new Promise((r) => setTimeout(r, 120));
+  assert.equal(skipCount(), 1, 'после завершения ролика повторов нет');
   t.adapter.destroy();
 });
 
 test('локальный пропуск рекламы: destroy снимает таймер повтора', async () => {
-  const t = setup();
+  const t = setup({ skipRetryMs: 30 });
   const ready = t.adapter.mount(t.container, SOURCE);
   t.deliver({ type: 'player:ready', data: {} });
   await ready;
@@ -407,11 +429,10 @@ test('локальный пропуск рекламы: destroy снимает �
   t.deliver({ type: 'player:rollState', data: { type: 'preroll1', state: 'play' } });
   t.deliver({ type: 'player:adSkippableStateChange', data: { aformat: 'preroll1' } });
   const frame = t.iframe;
+  const before = frame?.posted.length ?? 0;
   t.adapter.destroy();
-  await new Promise((r) => setTimeout(r, 1300));
-  const postsAfterDestroy = frame?.posted.length ?? 0;
-  // После destroy адаптер не должен слать новых команд: считаем только полученные до него.
-  assert.equal(postsAfterDestroy, 1, 'после destroy новых skipAd нет');
+  await new Promise((r) => setTimeout(r, 120));
+  assert.equal(frame?.posted.length ?? 0, before, 'после destroy новых skipAd нет');
 });
 
 test('destroy: снимает слушатели, удаляет iframe, убирает обработчики событий', async () => {

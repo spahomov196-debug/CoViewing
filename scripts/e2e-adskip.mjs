@@ -172,7 +172,10 @@ function adStats(ev) {
   for (const sk of ev.filter((x) => x.k === 'skippable')) {
     const next = rolls.find((r) => r.t > sk.t);
     if (!next) { skips.push({ ad: sk.v, outcome: 'no_next_roll' }); continue; }
-    if (next.v.endsWith('/complete')) skips.push({ ad: sk.v, outcome: next.t - sk.t <= 2000 ? 'skipped' : 'slow', gap: next.t - sk.t });
+    // Плеер принимает skipAd не сразу после появления кнопки «Пропустить N»: пока идёт обратный отсчёт,
+    // адаптер повторяет команду каждые 600 мс. Нативный конец ролика — на ~5–15 с позже skippable,
+    // поэтому порог «пропущено автоматически» — 5 с.
+    if (next.v.endsWith('/complete')) skips.push({ ad: sk.v, outcome: next.t - sk.t <= 5000 ? 'skipped' : 'slow', gap: next.t - sk.t });
     else skips.push({ ad: sk.v, outcome: 'not_skipped' });
   }
   return { plays: plays.length, completes: completes.length, skips };
@@ -184,7 +187,7 @@ const gsEarly = adStats(guestEvEarly);
 const allSkips = [...hs.skips.map((x) => ({ who: 'host', ...x })), ...gsEarly.skips.map((x) => ({ who: 'guest', ...x }))];
 const skipped = allSkips.filter((x) => x.outcome === 'skipped');
 const bad = allSkips.filter((x) => x.outcome !== 'skipped');
-check('после «Пропустить» ролик завершается сразу (≤ 2 с), а не досматривается', skipped.length > 0 && bad.length === 0, allSkips.map((x) => `${x.who}/${x.ad}: ${x.outcome}${x.gap !== undefined ? ' ' + x.gap + ' мс' : ''}`).join(', ') || 'событий «Пропустить» не было');
+check('после «Пропустить» ролик завершается автоматически (≤ 5 с), а не досматривается', skipped.length > 0 && bad.length === 0, allSkips.map((x) => `${x.who}/${x.ad}: ${x.outcome}${x.gap !== undefined ? ' ' + x.gap + ' мс' : ''}`).join(', ') || 'событий «Пропустить» не было');
 console.log(`host ads: plays=${hs.plays} complete=${hs.completes}; guest ads: plays=${gsEarly.plays} complete=${gsEarly.completes}`);
 
 // ======================= 6. Гость догоняет контент =======================
