@@ -1,4 +1,4 @@
-# CoViewing
+﻿# CoViewing
 
 Совместный просмотр видео **Rutube** в реальном времени: один участник создаёт комнату и отправляет ссылку-приглашение, остальные входят по нику без регистрации. Play, пауза и перемотка ведущего синхронизируются у всех через WebSocket.
 
@@ -41,32 +41,64 @@ npm start          # http://localhost:8787
 
 ## Деплой
 
-**Живой фронтенд:** https://spahomov196-debug.github.io/CoViewing/ (GitHub Pages, workflow `Deploy frontend to GitHub Pages`, SHA `2427b2c`). Сейчас это только статика: кнопка «Создать комнату» вернёт `Сервер не создал комнату (HTTP 405)`, пока не заданы `VITE_API_BASE` и `VITE_WS_URL` и не поднят бэкенд.
+**Живой сайт:** https://spahomov196-debug.github.io/CoViewing/
+**Бэкенд:** https://coviewing.spahomov196.workers.dev (Cloudflare Workers + Durable Objects)
 
-### Вариант 1 — один Node-процесс (Render / Railway / VPS)
+| Что | Где |
+|---|---|
+| Фронтенд (статика) | GitHub Pages, workflow `.github/workflows/deploy-pages.yml`, собирается из `main` |
+| Создание комнат `/api/rooms`, `/api/health` | Worker `coviewing` (`worker/index.ts`) |
+| Состояние комнаты и WebSocket `/ws?room=<id>` | Durable Object `RoomDO` (`worker/room-do.ts`), по одному объекту на комнату |
+| Переменные сборки на GitHub | `VITE_API_BASE=https://coviewing.spahomov196.workers.dev`, `VITE_WS_URL=wss://coviewing.spahomov196.workers.dev/ws` |
+| Настройки воркера | `worker/wrangler.toml`: `ALLOWED_ORIGINS=https://spahomov196-debug.github.io`, `HOST_GRACE_MS=120000`, `EMPTY_GRACE_MS=60000`, `MAX_PARTICIPANTS=16` |
 
-`render.yaml` описывает web-сервис `coviewing-server`: `npm ci --include=dev && npm run build`, старт `npm start`, health-check `/api/health`, бесплатный план. После деплоя сайт доступен по адресу вида `https://coviewing-server.onrender.com` — это и фронтенд, и WebSocket на одном origin, `ALLOWED_ORIGINS` не нужен. Ограничения бесплатного Render: сервис засыпает без трафика (первый заход 30–60 с), комнаты в памяти теряются при рестарте, WebSocket может обрываться при засыпании.
+### Вариант A — Cloudflare Workers + Durable Objects (используется сейчас)
 
-### Вариант 2 — фронтенд на GitHub Pages + бэкенд отдельно
+`wrangler.toml` лежит в `worker/`, точка входа — `worker/index.ts`, миграция создаёт SQLite-класс `RoomDO`, биндинг `ROOMS`. Команды (нужен `wrangler` 4.x; при установленном пакете — `npm run dev:worker` / `npm run deploy:worker`):
+
+```powershell
+npx wrangler dev --config worker/wrangler.toml --port 8790        # локальный workerd, без облака
+npx wrangler deploy --config worker/wrangler.toml                # публикация на https://coviewing.<sub>.workers.dev
+$env:WORKER_BASE='https://coviewing.spahomov196.workers.dev'; npm run test:worker   # интеграция против живого воркера
+```
+
+Что важно знать про архитектуру воркера:
+
+- Одна комната = один Durable Object (`idFromName(roomId)`); состояние комнаты (`RoomState`: участники, `source`, `playback`, `revision`, хеш `hostToken`) хранится в `ctx.storage` и переживает гибернацию.
+- WebSocket-соединения принимаются через `ctx.acceptWebSocket()` (Hibernation API), чтобы спящий DO не будился без сообщений; `webSocketClose` обязан закрыть серверный конец сокета (`ws.close(code, reason)`), иначе клиент ждёт таймаута — это исправлено и проверено тестом.
+- Клиент подключается к `/ws?room=<id>`; Node-сервер этот query игнорирует (один хаб на все комнаты), а Worker по нему выбирает DO. Несовпадение `roomId` в `room:join` с параметром `?room=` отклоняется.
+- Протокол и правила (host-only play/pause/seek, `sync:request`, `sync:force`, `room:presence`, `room:errоr` с кодами `not_host`, `room_not_found`, `bad_message`, `rate_limited` и т.д.) перенесены из `src/server/rooms.ts` в чистую логику `worker/roomCore.ts` без Node-API; её можно гонять обычным `node --test`.
+- Таймеры: `alarm()` в DO отвечает за закрытие комнаты после grace-периода ушедшего хоста (`host_timeout`) и удаление пустой комнаты (`abandoned`).
+- CORS и фильтр Origin: Worker отдаёт `Access-Control-Allow-Origin` только на `ALLOWED_ORIGINS` и пускает WebSocket с same-origin, `ALLOWED_ORIGINS` и без `Origin` (не-браузерные клиенты); чужой сайт получает 403 до upgrade.
+
+Замеры на живом воркере (`scripts/measure-worker.mjs`): холодное открытие WebSocket после `POST /api/rooms` — ~10 с (подъём нового DO и V8-изолята), тёплый обмен `playback:intent` → рассылка обоим — ~120 мс.
+
+### Вариант B — один Node-процесс (Render / Railway / VPS)
+
+`render.yaml` описывает web-сервис `coviewing-server`: `npm ci --include=dev && npm run build`, старт `npm start`, health-check `/api/health`, бесплатный план. После деплоя сайт доступен по адресу вида `https://coviewing-server.onrender.com` — это и фронтенд, и WebSocket на одном origin, `ALLOWED_ORIGINS` не нужен. Ограничения бесплатного Render: сервис засыпает без трафика (первый заход 30–60 с), комнаты в памяти теряются при рестарте, WebSocket может обрываться при засыпании. Запуск локально: `npm run build && npm start` → http://localhost:8787.
+
+### Раздельный хостинг: фронтенд на GitHub Pages + бэкенд отдельно
 
 `.github/workflows/deploy-pages.yml` на каждый push в `main` собирает клиент с `BASE_PATH=/<repo>/` и публикует `dist/` на GitHub Pages: `https://<user>.github.io/<repo>/`. Ссылка-приглашение получается вида `https://<user>.github.io/<repo>/room/<ID>`; прямой заход по ней на Pages обслуживается `404.html`, который сгенерирован под фактический base и переписывает адрес в `/?p=room/<ID>`.
 
-На Pages работает только статика, поэтому бэкенд нужен отдельно (тот же `render.yaml` или свой VPS). Для сборки фронтенда под Pages задайте в GitHub: Settings → Secrets and variables → Actions → Variables:
+На Pages работает только статика, поэтому бэкенд нужен отдельно (сейчас это Worker из варианта A; также подойдёт `render.yaml` или свой VPS). Переменные сборки задаются в GitHub: Settings → Secrets and variables → Actions → Variables:
 
-- `VITE_API_BASE` = `https://<ваш-бэкенд>` (без завершающего слэша);
-- `VITE_WS_URL` = `wss://<ваш-бэкенд>/ws`.
+- `VITE_API_BASE` = `https://<бэкенд>` (без завершающего слэша);
+- `VITE_WS_URL` = `wss://<бэкенд>/ws` (клиент сам добавит `?room=<id>` к каждой комнате).
 
-На бэкенде задайте `ALLOWED_ORIGINS=https://<user>.github.io` (origin без пути и слэша) — тогда `/api/rooms` отвечает CORS-заголовком только этому сайту, а WebSocket принимает same-origin, Pages-origin и не-браузерных клиентов без `Origin`; чужой сайт получает 403 до upgrade. Без `ALLOWED_ORIGINS` фильтр Origin выключен, а CORS-заголовки не выдаются — браузер с Pages не сможет создать комнату (`POST /api/rooms`), так что для раздельного хостинга переменная обязательна.
+На бэкенде заведите `ALLOWED_ORIGINS=https://<user>.github.io` (origin без пути и слэша) — тогда `/api/rooms` отвечает CORS-заголовком только этому сайту, а WebSocket принимает same-origin, Pages-origin и не-браузерные клиенты без `Origin`; чужой сайт получает 403 до upgrade. Без `ALLOWED_ORIGINS` фильтр Origin выключен, а CORS-заголовки не выдаются — браузер с Pages не сможет создать комнату (`POST /api/rooms`), так что для раздельного хостинга переменная обязательна.
 
 Проверка собранного под Pages фронтенда без деплоя:
 
 ```powershell
-$env:BASE_PATH='/coviewing/'; $env:VITE_API_BASE='https://coviewing-server.onrender.com'; $env:VITE_WS_URL='wss://coviewing-server.onrender.com/ws'; npm run build
+$env:BASE_PATH='/CoViewing/'; $env:VITE_API_BASE='https://coviewing.spahomov196.workers.dev'; $env:VITE_WS_URL='wss://coviewing.spahomov196.workers.dev/ws'; npm run build
 ```
 
-В `dist/index.html` пути ассетов станут `/coviewing/assets/...`, рядом появятся `404.html` и `.nojekyll`. Переменные сборки читаются из `import.meta.env` в `src/client/config.ts`; при обычном `npm run build` (без `BASE_PATH`) клиент ходит на тот же origin.
+В `dist/index.html` пути ассетов станут `/CoViewing/assets/...`, рядом появятся `404.html` и `.nojekyll`. Переменные сборки читаются из `import.meta.env` в `src/client/config.ts`; при обычном `npm run build` (без `BASE_PATH`) клиент ходит на тот же origin.
 
-Production-режим GitHub Pages (`room/<ID>` отдаёт 404 и редиректит `404.html`) и раздельный хостинг проверены локально: `npm run build` с `BASE_PATH=/CoViewing/`, `VITE_API_BASE=http://127.0.0.1:8790`, `VITE_WS_URL=ws://127.0.0.1:8790/ws`, бэкенд с `ALLOWED_ORIGINS=https://spahomov196-debug.github.io,http://127.0.0.1:8791`, статика под префиксом `/CoViewing/`; `node scripts/e2e-browser.mjs 0c0c6fc1eee8c2c40019f94b492124ee http://127.0.0.1:8791/CoViewing/` → 34/34 (лог `artifacts/e2e-pages-build.log`).
+Production-режим GitHub Pages (`room/<ID>` отдаёт 404 и редиректит `404.html`) и раздельный хостинг проверены локально (статика под `/CoViewing/`, бэкенд на 8790, `ALLOWED_ORIGINS` включает `http://127.0.0.1:8791`): `node scripts/e2e-browser.mjs 0c0c6fc1eee8c2c40019f94b492124ee http://127.0.0.1:8791/CoViewing/` → 34/34 (`artifacts/e2e-pages-build.log`).
+
+Живой сценарий на настоящем сайте с воркером Cloudflare: `node scripts/e2e-browser.mjs 0c0c6fc1eee8c2c40019f94b492124ee https://spahomov196-debug.github.io/CoViewing/` → **34/34** (`artifacts/e2e-live-worker.log`): комната `bEozEJCiMM8P`; play ведущего на 0.02 c → `room:playback` rev3 у гостя; пауза 7.33 c → rev4, дрейф у обоих 0.00 c; перемотка `ArrowRight` до 17.25 c → rev5, плеер гостя 0:17, дрейф 0.00 c; кнопка «Синхронизировать» → snapshot rev5, дрейф 0.00 c.
 
 ## Проверка синхронизации в двух вкладках вручную
 
@@ -83,8 +115,8 @@ Production-режим GitHub Pages (`room/<ID>` отдаёт 404 и редире
 ## Тесты
 
 ```powershell
-npm test           # 86 тестов: unit + WS-интеграция на реальном сервере, без браузера и сети
-npm run typecheck  # tsc --noEmit
+npm test           # 101 тест: unit + WS-интеграция на Node-сервере + RoomCore воркера, без браузера и сети
+npm run typecheck  # tsc --noEmit (включая worker/)
 ```
 
 Что покрыто:
@@ -99,10 +131,13 @@ npm run typecheck  # tsc --noEmit
 | `tests/hostAdapter.test.ts` | связка настоящих `RoomController` + `RutubeAdapter`: хост шлёт intent после рекламы, midroll ставит паузу и возобновляет с позиции хоста, гость управляет своим iframe |
 | `tests/roomController.test.ts` | `RoomController` на фейковом плеере и транспорте: эхо, host/guest поведение, смена источника, переподключение, закрытие |
 | `tests/ws.integration.test.ts` | реальный HTTP+WS сервер: создание комнаты, вход, host-only play/pause/seek, `sync:request`, `sync:force`, ошибки протокола, переподключение, закрытие после ухода хоста |
+| `tests/workerRoom.test.ts` | `worker/roomCore.ts` (логика Durable Object без Node-API): тот же контракт комнат и `hostToken`, лимиты, grace-периоды и `nextDeadline()` для alarm |
+| `tests/deploy.test.ts` | CORS по `ALLOWED_ORIGINS` для `/api/rooms`, фильтр Origin на `/ws` (same-origin/Pages/чужой 403), `wsUrl` с `?room=<id>` |
+| `tests/workerWs.integration.test.ts` | (вне `npm test`, нужен `WORKER_BASE`) живой или локальный воркер: `/api/health` и `/api/rooms` с CORS, WS `/ws?room=<id>`: play/pause/seek хоста → гостю, гостю `not_host`, `sync:request`, несуществующая комната и мусорный id |
 
 ### Браузерный E2E (реальный Rutube iframe)
 
-Требует установленный Microsoft Edge и запущенный `npm start`:
+Требует установленный Microsoft Edge; `baseUrl` — запущенный сервер (`npm start` → `http://127.0.0.1:8787`) или живой сайт (`https://spahomov196-debug.github.io/CoViewing/`), для подпапки Pages в `baseUrl` указывается полный путь с завершающим слэшем:
 
 ```powershell
 node scripts/e2e-browser.mjs [videoId] [baseUrl]
