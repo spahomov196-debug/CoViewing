@@ -98,7 +98,9 @@ $env:BASE_PATH='/CoViewing/'; $env:VITE_API_BASE='https://coviewing.spahomov196.
 
 Production-режим GitHub Pages (`room/<ID>` отдаёт 404 и редиректит `404.html`) и раздельный хостинг проверены локально (статика под `/CoViewing/`, бэкенд на 8790, `ALLOWED_ORIGINS` включает `http://127.0.0.1:8791`): `node scripts/e2e-browser.mjs 0c0c6fc1eee8c2c40019f94b492124ee http://127.0.0.1:8791/CoViewing/` → 34/34 (`artifacts/e2e-pages-build.log`).
 
-Живой сценарий на настоящем сайте с воркером Cloudflare: `node scripts/e2e-browser.mjs 0c0c6fc1eee8c2c40019f94b492124ee https://spahomov196-debug.github.io/CoViewing/` → **34/34** (`artifacts/e2e-live-worker.log`): комната `bEozEJCiMM8P`; play ведущего на 0.02 c → `room:playback` rev3 у гостя; пауза 7.33 c → rev4, дрейф у обоих 0.00 c; перемотка `ArrowRight` до 17.25 c → rev5, плеер гостя 0:17, дрейф 0.00 c; кнопка «Синхронизировать» → snapshot rev5, дрейф 0.00 c.
+Живой сценарий на настоящем сайте с воркером Cloudflare: `node scripts/e2e-browser.mjs 0c0c6fc1eee8c2c40019f94b492124ee https://spahomov196-debug.github.io/CoViewing/` → **34/34** (`artifacts/e2e-live-final.log`, коммит `3e1daef`): комната `8oruEmIIPF3e`; play ведущего на 0.02 c → `room:playback` rev3 у гостя; после его преролла дрейф −0.13 c (цель 0:20 · плеер 0:20); пауза ведущего на 23.53 c → rev6, за 2.2 c цель и позиции не меняются (host 0:23 дрейф 0.00 c, guest 0:23 дрейф +0.02 c); перемотка `ArrowRight` до 33.46 c → rev7, плеер гостя 0:33, дрейф 0.00 c; кнопка «Синхронизировать» → snapshot rev7, дрейф 0.00 c.
+
+На этом живом прогоне всплыл и исправлен реальный дефект: если у гостя во время паузы комнаты заканчивался его собственный рекламный блок Rutube, плеер сам возобновлял воспроизведение (цель 0:23, плеер гостя 0:27). Теперь `SyncEngine.tick()` при `playing: false` возвращает такой плеер на паузу в целевую точку (с `resumeCooldown` против частых команд); регрессия покрыта тестом `tick: комната на паузе, а плеер гостя сам заиграл после рекламы` в `tests/syncEngine.test.ts`.
 
 ## Проверка синхронизации в двух вкладках вручную
 
@@ -115,7 +117,7 @@ Production-режим GitHub Pages (`room/<ID>` отдаёт 404 и редире
 ## Тесты
 
 ```powershell
-npm test           # 101 тест: unit + WS-интеграция на Node-сервере + RoomCore воркера, без браузера и сети
+npm test           # 102 теста: unit + WS-интеграция на Node-сервере + RoomCore воркера, без браузера и сети
 npm run typecheck  # tsc --noEmit (включая worker/)
 ```
 
