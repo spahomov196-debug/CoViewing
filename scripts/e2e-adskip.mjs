@@ -107,9 +107,13 @@ const stored = { host: await host.evaluate(() => sessionStorage.getItem('coviewi
 check('настройка хранится локально в sessionStorage каждой вкладки', stored.host === '1' && stored.guest === '1', `host=${stored.host} guest=${stored.guest}`);
 
 // ======================= 4. Запуск у ведущего и наблюдение рекламы =======================
+// Ждём, пока адаптер реально вставит iframe в DOM (на живом сайте это дольше, чем приходит состояние комнаты).
+await host.waitForSelector('#player-container iframe', { timeout: 30000, state: 'attached' });
 await host.evaluate(() => document.querySelector('#player-container')?.scrollIntoView({ block: 'end' }));
-await host.waitForTimeout(300);
-const box = await (await host.$('#player-container iframe')).boundingBox();
+await host.waitForTimeout(800);
+const frameEl = await host.$('#player-container iframe');
+const box = frameEl ? await frameEl.boundingBox() : null;
+if (!box) throw new Error('iframe Rutube не найден в #player-container');
 const cx = box.x + box.width / 2;
 const cy = box.y + box.height / 2;
 // Первый клик по чужому iframe может лишь сфокусировать фрейм — повторяем, пока не начнётся реклама или контент.
